@@ -1,0 +1,57 @@
+##! experimental.givens
+import "../dayot_semantic_model.malloy"
+
+#" U.S. storm events 2015–2024: which event types are most common and most damaging, how events changed by year, and which states are hit hardest.
+# artifact { title="Storm Events Overview" } dashboard { columns=12 }
+query: overview is storms -> {
+  // Every menu applies to every tile: this stage-level where: filters all KPIs and nests.
+  where:
+    state ~ $STATE,
+    event_type ~ $EVENT_TYPES,
+    event_year ~ $YEAR_RANGE
+
+  # colspan=3
+  aggregate:
+    # label="Total events"
+    event_count
+    # label="Deaths"
+    total_deaths
+    # label="Injuries"
+    total_injuries
+    # label="Property damage"
+    total_damage
+
+  # colspan=6
+  nest:
+    // Which event types are most common?
+    # break
+    # bar_chart { x=event_type y=event_count } label="Most common event types"
+    by_event_type
+
+    // Which are most damaging (property $)?
+    # bar_chart { x=event_type y=total_damage } label="Most damaging event types (property $)"
+    damage_by_type is {
+      group_by: event_type
+      aggregate: total_damage
+      order_by: total_damage desc
+      limit: 10
+    }
+
+    // Which are deadliest?
+    # bar_chart { x=event_type y=total_deaths } label="Deadliest event types"
+    deaths_by_type
+
+    // How did events change by year?
+    # line_chart { x=event_year y=event_count } label="Events by year"
+    by_year
+
+    // Which states are hit hardest?
+    # bar_chart { x=state y=event_count } label="States with the most events"
+    states_by_events is top_states + { order_by: event_count desc }
+
+    # bar_chart { x=state y=total_damage } label="States with the most property damage"
+    states_by_damage is top_states + { order_by: total_damage desc }
+
+    # colspan=12 label="Hardest-hit states: events, deaths and damage"
+    top_states
+}

@@ -1,0 +1,367 @@
+>>>markdown
+# U.S. Storm Events (2015–2024)
+
+Data is from: https://www.ncei.noaa.gov/pub/data/swdi/stormevents/csvfiles<br>
+Data is a record of significant weather events in the U.S. Tornadoes, floods, hail, heat waves, etc.  For each even is lists where/when it happened, number of people injured/killed, and how much in damage.
+>>>markdown
+## Before
+>>>malloy
+source: storms_raw is duckdb.table('https://huggingface.co/datasets/k1mdayot/citibike-assignment/resolve/main/storm_events_2015_2024_zstd.parquet')
+>>>markdown
+**Q1. Which event types happen most, and how deadly and costly are they?**
+>>>malloy
+run: storms_raw -> {
+  group_by: EVENT_TYPE
+  aggregate:
+    events is count()
+    deaths is sum(DEATHS_DIRECT + DEATHS_INDIRECT)
+    damage is damage_property_usd.sum()
+  order_by: events desc
+  limit: 10
+}
+>>>markdown
+**Q2. How has the number of events and the damage changed by year?**
+>>>malloy
+run: storms_raw -> {
+  group_by: `YEAR`
+  aggregate:
+    events is count()
+    damage is damage_property_usd.sum()
+    pct_deadly is count() { where: DEATHS_DIRECT + DEATHS_INDIRECT > 0 } / count()
+  order_by: `YEAR`
+}
+>>>markdown
+**Q3. Which states have the most storm deaths?**
+>>>malloy
+run: storms_raw -> {
+  group_by: STATE
+  aggregate:
+    events is count()
+    deaths is sum(DEATHS_DIRECT + DEATHS_INDIRECT)
+    injuries is sum(INJURIES_DIRECT + INJURIES_INDIRECT)
+  order_by: deaths desc
+  limit: 10
+}
+>>>markdown
+**Q4. How do tornadoes compare by strength?**
+>>>malloy
+run: storms_raw -> {
+  where: EVENT_TYPE = 'Tornado'
+  group_by: TOR_F_SCALE
+  aggregate:
+    events is count()
+    deaths is sum(DEATHS_DIRECT + DEATHS_INDIRECT)
+    pct_deadly is count() { where: DEATHS_DIRECT + DEATHS_INDIRECT > 0 } / count()
+  order_by: TOR_F_SCALE
+}
+>>>markdown
+**Q5. Which months have the most events, and how many cause damage?**
+>>>malloy
+run: storms_raw -> {
+  group_by: month_num is month(begin_date)
+  aggregate:
+    events is count()
+    damaging_events is count() { where: damage_property_usd > 0 }
+    pct_damaging is count() { where: damage_property_usd > 0 } / count()
+  order_by: month_num
+}
+>>>markdown
+## Measures
+>>>markdown
+
+>>>malloy
+source: storms_v1 is duckdb.table('https://huggingface.co/datasets/k1mdayot/citibike-assignment/resolve/main/storm_events_2015_2024_zstd.parquet') extend {
+  measure:
+    # number="#,##0"
+    event_count is count()
+    # number="#,##0"
+    total_deaths is sum(DEATHS_DIRECT + DEATHS_INDIRECT)
+    # number="#,##0"
+    total_injuries is sum(INJURIES_DIRECT + INJURIES_INDIRECT)
+    # number="$#,##0"
+    total_damage is damage_property_usd.sum()
+
+    deadly_event_count is count() { where: DEATHS_DIRECT + DEATHS_INDIRECT > 0 }
+    damaging_event_count is count() { where: damage_property_usd > 0 }
+    tornado_count is count() { where: EVENT_TYPE = 'Tornado' }
+
+    # percent
+    pct_deadly is deadly_event_count / event_count
+    # percent
+    pct_damaging is damaging_event_count / event_count
+    # number="0.0"
+    deaths_per_1000_events is total_deaths / event_count * 1000
+    # percent
+    pct_of_deaths is total_deaths / all(total_deaths)
+}
+>>>markdown
+## After
+>>>markdown
+**Q2** re-run
+>>>malloy
+run: storms_v1 -> {
+  group_by: `YEAR`
+  aggregate: event_count, total_damage, pct_deadly
+  order_by: `YEAR`
+}
+>>>markdown
+The numbers match Q2 exactly
+>>>markdown
+## Dimensions
+>>>malloy
+#" One row per NOAA storm event, 2015–2024 (all U.S. states, territories and marine zones).
+source: storms_v2 is duckdb.table('https://huggingface.co/datasets/k1mdayot/citibike-assignment/resolve/main/storm_events_2015_2024_zstd.parquet') extend {
+  rename:
+    event_id is EVENT_ID
+    event_type is EVENT_TYPE
+    state is STATE
+    tornado_scale is TOR_F_SCALE
+  primary_key: event_id
+
+  dimension:
+    #" Year the event began
+    # number="0"
+    event_year is `YEAR`
+    #" Direct + indirect deaths caused by event
+    deaths is DEATHS_DIRECT + DEATHS_INDIRECT
+    #" Direct + indirect injuries caused by event
+    injuries is INJURIES_DIRECT + INJURIES_INDIRECT
+    #" True when the event killed at least one person (direct or indirect)
+    is_deadly is DEATHS_DIRECT + DEATHS_INDIRECT > 0
+    #" True when the event caused more than $0 of reported property damage
+    is_damaging is damage_property_usd > 0
+    #" Month number (1 = January) the event began
+    month_num is month(begin_date)
+    #" Season: Spring = Mar–May, Summer = Jun–Aug, Fall = Sep–Nov, Winter = Dec–Feb
+    season is month_num ?
+      pick '4 · Winter' when < 3
+      pick '1 · Spring' when < 6
+      pick '2 · Summer' when < 9
+      pick '3 · Fall' when < 12
+      else '4 · Winter'
+    #" Size of reported property damage. 'not reported' means damage was left blank.
+    damage_band is damage_property_usd ?
+      pick '1 · none' when = 0
+      pick '2 · under $10K' when < 10000
+      pick '3 · $10K to $1M' when < 1000000
+      pick '4 · $1M or more' when >= 1000000
+      else '0 · not reported'
+
+  measure:
+    # number="#,##0"
+    event_count is count()
+    # number="#,##0"
+    total_deaths is deaths.sum()
+    # number="#,##0"
+    total_injuries is injuries.sum()
+    #" Property damage total...crop damage not included
+    # number="$#,##0"
+    total_damage is damage_property_usd.sum()
+
+    #" Events that killed at least one person
+    deadly_event_count is event_count { where: is_deadly }
+    #" Events with more than $0 of property damage
+    damaging_event_count is event_count { where: is_damaging }
+    #" Number of tornado events
+    tornado_count is event_count { where: event_type = 'Tornado' }
+
+    #" Percent of events that killed at least one person
+    # percent
+    pct_deadly is deadly_event_count / event_count
+    #" Percent of events that caused property damage
+    # percent
+    pct_damaging is damaging_event_count / event_count
+    #" Deaths per 1,000 events: total deaths ÷ event count × 1,000
+    # number="0.0"
+    deaths_per_1000_events is total_deaths / event_count * 1000
+    #" This group's deaths as a percent of all deaths in the query result 
+    # percent
+    pct_of_deaths is total_deaths / all(total_deaths)
+}
+>>>markdown
+Re-running **Q4** (tornadoes by strength) with the new dimensions and measures:
+>>>malloy
+run: storms_v2 -> {
+  where: event_type = 'Tornado'
+  group_by: tornado_scale
+  aggregate: event_count, total_deaths, pct_deadly
+  order_by: tornado_scale
+}
+>>>markdown
+The numbers match Q4
+>>>malloy
+run: storms_v2 -> {
+  group_by: damage_band
+  aggregate: event_count, total_damage
+  order_by: damage_band
+}
+>>>markdown
+## Views
+>>>malloy
+
+source: storms_v3 is storms_v2 extend {
+  # bar_chart
+  view: by_event_type is {
+    group_by: event_type
+    aggregate: event_count
+    limit: 10
+  }
+
+  # line_chart
+  view: by_year is {
+    group_by: event_year
+    aggregate: event_count
+    order_by: event_year
+  }
+
+  # bar_chart
+  view: deaths_by_type is {
+    group_by: event_type
+    aggregate: total_deaths
+    limit: 10
+  }
+
+  # bar_chart
+  view: by_season is {
+    group_by: season
+    aggregate: event_count
+    order_by: season
+  }
+
+  # line_chart
+  view: by_month is {
+    group_by: month_num
+    aggregate: event_count
+    order_by: month_num
+  }
+
+  view: top_states is {
+    group_by: state
+    aggregate: event_count, total_deaths, total_damage
+    limit: 10
+  }
+}
+>>>markdown
+Running each view:
+>>>malloy
+run: storms_v3 -> by_event_type
+>>>malloy
+run: storms_v3 -> by_year
+>>>malloy
+run: storms_v3 -> deaths_by_type
+>>>malloy
+run: storms_v3 -> by_season
+>>>malloy
+run: storms_v3 -> by_month
+>>>malloy
+run: storms_v3 -> top_states
+>>>markdown
+## Nesting
+
+### Ex 1: 5 most common event types
+>>>malloy
+run: storms_v3 -> {
+  group_by: event_type
+  aggregate: event_count, total_deaths, total_damage
+  nest: by_year, by_month
+  limit: 5
+}
+>>>markdown
+### Ex 2: View inside a nest
+>>>malloy
+run: storms_v3 -> {
+  where: state = 'TEXAS' | 'FLORIDA' | 'CALIFORNIA'
+  group_by: state
+  aggregate: event_count, total_deaths
+  nest:
+    top_3_types is by_event_type + { limit: 3 }
+    by_season
+}
+>>>markdown
+### Ex 3: Dashboard
+>>>malloy
+# dashboard
+run: storms_v3 -> {
+  aggregate: event_count, total_deaths, total_damage, pct_deadly
+  nest: by_year, by_event_type, deaths_by_type, by_season
+}
+>>>markdown
+KPI cards 
+>>>markdown
+### Example 4: A view that nests views, filter
+>>>malloy
+
+source: storms is storms_v3 extend {
+  #" A one-state filetered dashboard
+  # dashboard
+  view: state_report is {
+    aggregate: event_count, total_deaths, total_damage, pct_damaging
+    nest: by_year, by_event_type, deaths_by_type, by_season
+  }
+}
+>>>malloy
+run: storms -> state_report + { where: state = 'WASHINGTON' }
+>>>markdown
+Washington's storms: heavy snow is by far its most common event, followed by high wind, and more than half of its events happen in winter. 
+>>>markdown
+
+### Q1: Which event types are most likely to kill? 
+>>>malloy
+# bar_chart
+run: storms -> {
+  group_by: event_type
+  aggregate: pct_deadly, event_count
+  having: event_count >= 500
+  order_by: pct_deadly desc
+  limit: 10
+}
+>>>markdown
+Rip currents by far are the deadliest: about 70% of rip current events killed someone. Then lightning and heat. Tornadoes, unexpectedly are not at the top.
+>>>markdown
+### Q2: What share of all storm deaths does each event type cause? 
+>>>malloy
+run: storms -> {
+  group_by: event_type
+  aggregate: total_deaths, pct_of_deaths
+  limit: 10
+}
+>>>markdown
+Excessive heat/heat together cause almost 40% of all storm deaths.
+>>>markdown
+### Q3: What were the ten most expensive single events? 
+>>>malloy
+run: storms -> {
+  group_by: event_id, event_type, state, begin_date
+  aggregate: total_damage
+  order_by: total_damage desc
+  limit: 10
+}
+>>>markdown
+California wildfire in November 2018 was the most expensive event (about $17 billion).
+>>>markdown
+### Q4: Do deadly events and damaging events follow the same seasons? 
+>>>malloy
+# bar_chart
+run: storms -> {
+  group_by: season
+  aggregate: pct_deadly, pct_damaging
+  order_by: season
+}
+>>>markdown
+### Question 5: Which event types became more common in 2020–2024 than in 2015–2019? 
+ only keeping event types with at least 5,000 events
+>>>malloy
+source: storms_explore is storms extend {
+  #" Change in event count, 2020–2024 vs 2015–2019
+  # percent
+  measure: pct_change is event_count { where: event_year >= 2020 } / event_count { where: event_year < 2020 } - 1
+}
+
+# bar_chart
+run: storms_explore -> {
+  group_by: event_type
+  aggregate: pct_change
+  having: event_count >= 5000
+  order_by: pct_change desc
+  limit: 10
+}
