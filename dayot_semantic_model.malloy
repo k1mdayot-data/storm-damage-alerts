@@ -1,6 +1,16 @@
 ##! experimental.givens
+##! experimental.access_modifiers
+##" NOAA Storm Events 2015–2024 for U.S. states, territories and marine zones: where and when storms struck, the deaths, injuries and property damage they caused, and two alert rules scored on how well they predict property damage.
 
-#" One row per NOAA storm event, 2015–2024 (all U.S. states, territories and marine zones).
+#" One row per storm event per county or zone, 2015–2024: event counts, deaths, injuries and property damage by type, place and time, plus Rule A / Rule B damage-alert scoring.
+#(agent) Grain: one row = one storm event in one county or forecast zone. A storm that crosses three counties is three rows; EPISODE_ID groups rows from the same storm system. Count events with `event_count`, never count(event_id).
+#(agent) "Damaging" means damage_property_usd > 0, excluding rows where damage was not reported (damage_property_usd is null, about 21% of rows). Any damage rate, share or score must use reported rows only as its denominator: use `damage_base_rate`/`pct_damaging` and `reported_event_count`, never event_count, as the denominator.
+#(agent) For alert-rule questions use the rule_a_* and rule_b_* measures (precision, recall, F1, false positive rate, lift, alert rate, accuracy) and `damage_base_rate`. Never compute precision, recall, F1, FPR, lift or accuracy yourself from counts; the measures already apply the not-reported exclusion and null-safe rule flags.
+#(agent) Rule evaluation uses a time holdout: `split` = 'train' (2015–2021, used to choose Rule B's settings) or 'test' (2022–2024). Report test as the main result: run `rule_scorecard_test`, or add `where: split = 'test'`; show train next to it only for comparison (`rule_scorecard` groups by split). Never tune a rule on test rows.
+#(agent) Alert rules may only use information known at report time: event_type, state, season, month_num, measured hail size (MAGNITUDE on Hail rows) and measured gusts (MAGNITUDE where MAGNITUDE_TYPE = 'MG'). Never use tornado_scale (EF rating), estimated gusts (MAGNITUDE_TYPE 'EG'/'ES', or "has no measured gust"), damage, deaths, injuries or end times in a rule: they are assigned after the fact from the damage.
+#(agent) Accuracy is misleading here: about 75% of reported rows are $0 damage, so `always_no_damage_accuracy` (~75%) beats both rules while catching nothing. Compare rules on F1, recall, precision and lift instead.
+#(agent) `state` holds 69 values: 50 states, DISTRICT OF COLUMBIA, 4 territories (AMERICAN SAMOA, GUAM, PUERTO RICO, VIRGIN ISLANDS) and 14 marine zones (e.g. GULF OF MEXICO, LAKE MICHIGAN). Values are UPPERCASE. Say so when a ranking of "states" includes territories or marine zones.
+#(agent) Damage totals are property damage only (`total_damage`); crop damage exists only as raw text and is not summed anywhere.
 source: storms is duckdb.table('https://huggingface.co/datasets/k1mdayot/citibike-assignment/resolve/main/storm_events_2015_2024_zstd.parquet') extend {
   rename:
     event_id is EVENT_ID
@@ -8,29 +18,149 @@ source: storms is duckdb.table('https://huggingface.co/datasets/k1mdayot/citibik
     state is STATE
     tornado_scale is TOR_F_SCALE
   primary_key: event_id
+} include {
+  public:
+    // ---- Identity and type ----
+    #" Unique NOAA event ID; primary key (one county/zone slice of a storm).
+    event_id
+    #" NOAA episode ID: groups the county/zone rows that belong to one storm system.
+    EPISODE_ID
+    #" NOAA event type, one of 54 values (e.g. 'Thunderstorm Wind', 'Hail', 'Tornado', 'Flash Flood'). Exact-match strings.
+    event_type
+    #" Who reported the event (e.g. trained spotter, emergency manager, ASOS).
+    `SOURCE`
+    #" NOAA file the row came from; always 'CSV' in this dataset.
+    DATA_SOURCE
+
+    // ---- When ----
+    #" Month name the event began, e.g. 'April'. For ordering use month_num.
+    MONTH_NAME
+    #" Local start time as an HHMM number (e.g. 1530 = 3:30 pm, 0 = midnight); time zone in CZ_TIMEZONE.
+    BEGIN_TIME
+    #" Year and month the event ended, as YYYYMM (e.g. 201504).
+    END_YEARMONTH
+    #" Day of month the event ended (1–31).
+    END_DAY
+    #" Local end time as an HHMM number; time zone in CZ_TIMEZONE.
+    END_TIME
+    #" Time zone of BEGIN_TIME/END_TIME, as NOAA codes such as 'CST-6', 'EST-5'.
+    CZ_TIMEZONE
+    #" Date the event began (a real date, cleaned from the raw text timestamp).
+    begin_date
+
+    // ---- Where ----
+    #" State, territory or marine zone, UPPERCASE (69 values; see source instructions).
+    state
+    #" 'C' = the row is a county, 'Z' = the row is an NWS forecast zone.
+    CZ_TYPE
+    #" Name of the county or forecast zone.
+    CZ_NAME
+    #" National Weather Service forecast office that issued the report (3-letter code).
+    WFO
+    #" Latitude where the event began; null on about 39% of rows (mostly zone-wide events like heat, drought, winter weather).
+    BEGIN_LAT
+    #" Longitude where the event began; null when BEGIN_LAT is null.
+    BEGIN_LON
+    #" Latitude where the event ended; null when no point location was recorded.
+    END_LAT
+    #" Longitude where the event ended; null when no point location was recorded.
+    END_LON
+    #" Distance in miles from BEGIN_LOCATION to where the event began.
+    BEGIN_RANGE
+    #" Compass direction from BEGIN_LOCATION to where the event began (e.g. 'NW').
+    BEGIN_AZIMUTH
+    #" Reference town for the start point.
+    BEGIN_LOCATION
+    #" Distance in miles from END_LOCATION to where the event ended.
+    END_RANGE
+    #" Compass direction from END_LOCATION to where the event ended.
+    END_AZIMUTH
+    #" Reference town for the end point.
+    END_LOCATION
+
+    // ---- Impact ----
+    #" Deaths directly caused by the event. Use `deaths` for direct + indirect.
+    DEATHS_DIRECT
+    #" Deaths indirectly caused by the event (e.g. a car crash in flood water).
+    DEATHS_INDIRECT
+    #" Injuries directly caused by the event. Use `injuries` for direct + indirect.
+    INJURIES_DIRECT
+    #" Injuries indirectly caused by the event.
+    INJURIES_INDIRECT
+    #" Property damage in US dollars, cleaned from the raw text. NULL = damage not reported (about 21% of rows); 0 = reported as no damage.
+    # number="$#,##0"
+    damage_property_usd
+
+    // ---- Event detail ----
+    #" Event strength: knots for wind events, inches of diameter for hail; null for other types. Report-time (usable in alert rules) only for hail size and measured gusts (MAGNITUDE_TYPE = 'MG').
+    MAGNITUDE
+    #" How a wind MAGNITUDE was obtained: EG = estimated gust, MG = measured gust, ES = estimated sustained, MS = measured sustained. EG/ES speeds are often estimated FROM the damage after the fact: never use them, or the absence of a measured gust, in an alert rule.
+    MAGNITUDE_TYPE
+    #" Saffir-Simpson hurricane category '1'–'5'; null except on hurricane rows (379 rows).
+    CATEGORY
+    #" Cause of a flood (e.g. 'Heavy Rain', 'Ice Jam', 'Dam / Levee Break'); null for non-flood events.
+    FLOOD_CAUSE
+    #" Enhanced Fujita tornado rating: 'EF0'–'EF5', or 'EFU' = unknown/unrated; null for non-tornado rows. Assigned after the fact from the damage survey: never use it in an alert rule.
+    tornado_scale
+    #" Tornado path length in miles; null for non-tornado rows.
+    TOR_LENGTH
+    #" Tornado path width in yards; null for non-tornado rows.
+    TOR_WIDTH
+    #" Forecast office of the county/zone the tornado continued into, if it crossed a boundary.
+    TOR_OTHER_WFO
+    #" State the tornado continued into, if it crossed a boundary.
+    TOR_OTHER_CZ_STATE
+    #" Name of the county/zone the tornado continued into, if it crossed a boundary.
+    TOR_OTHER_CZ_NAME
+
+  internal:
+    #" Raw property damage text such as '10.00K' or '1.5M'. Replaced by damage_property_usd.
+    DAMAGE_PROPERTY
+    #" Raw crop damage text such as '10.00K'. Not cleaned; not used by any measure.
+    DAMAGE_CROPS
+    #" Raw start timestamp text such as '01-APR-15 00:00:00'. Replaced by begin_date.
+    BEGIN_DATE_TIME
+    #" Raw end timestamp text such as '30-APR-15 23:59:00'. Use END_YEARMONTH/END_DAY/END_TIME.
+    END_DATE_TIME
+    #" Start year and month as YYYYMM. Replaced by begin_date / event_year / month_num.
+    BEGIN_YEARMONTH
+    #" Start day of month. Replaced by begin_date.
+    BEGIN_DAY
+    #" Start year. Replaced by event_year.
+    `YEAR`
+    #" State FIPS code.
+    STATE_FIPS
+    #" County or zone FIPS code.
+    CZ_FIPS
+    #" FIPS code of the county/zone a tornado continued into.
+    TOR_OTHER_CZ_FIPS
+} extend {
 
   dimension:
-    #" Year the event began
+    // ---- Cleaned / derived fields ----
+    #" Year the event began, 2015–2024. Formula: YEAR.
     # number="0"
     event_year is `YEAR`
-    #" Direct + indirect deaths caused by event
+    #" Total deaths for the row. Formula: DEATHS_DIRECT + DEATHS_INDIRECT.
     deaths is DEATHS_DIRECT + DEATHS_INDIRECT
-    #" Direct + indirect injuries caused by event
+    #" Total injuries for the row. Formula: INJURIES_DIRECT + INJURIES_INDIRECT.
     injuries is INJURIES_DIRECT + INJURIES_INDIRECT
-    #" True when the event killed at least one person (direct or indirect)
+    #" True when the event killed at least one person. Formula: DEATHS_DIRECT + DEATHS_INDIRECT > 0.
     is_deadly is DEATHS_DIRECT + DEATHS_INDIRECT > 0
-    #" True when the event caused more than $0 of reported property damage
+    #" True when damage was reported (damage_property_usd is not null, including $0). False on the ~21% of rows with damage not reported.
+    is_reported is damage_property_usd is not null
+    #" True when damage_property_usd > 0. Edge case: NULL (not false) when damage was not reported, so filter with is_reported for damage rates.
     is_damaging is damage_property_usd > 0
-    #" Month number (1 = January) the event began
+    #" Month number the event began, 1 = January. Formula: month(begin_date).
     month_num is month(begin_date)
-    #" Season: Spring = Mar–May, Summer = Jun–Aug, Fall = Sep–Nov, Winter = Dec–Feb
+    #" Meteorological season: '1 · Spring' = Mar–May, '2 · Summer' = Jun–Aug, '3 · Fall' = Sep–Nov, '4 · Winter' = Dec–Feb. Prefix keeps sort order.
     season is month_num ?
       pick '4 · Winter' when < 3
       pick '1 · Spring' when < 6
       pick '2 · Summer' when < 9
       pick '3 · Fall' when < 12
       else '4 · Winter'
-    #" Size of reported property damage. 'not reported' means damage was left blank.
+    #" Size of property damage: '0 · not reported' (null), '1 · none' ($0), '2 · under $10K', '3 · $10K to $1M', '4 · $1M or more'.
     damage_band is damage_property_usd ?
       pick '1 · none' when = 0
       pick '2 · under $10K' when < 10000
@@ -38,37 +168,154 @@ source: storms is duckdb.table('https://huggingface.co/datasets/k1mdayot/citibik
       pick '4 · $1M or more' when >= 1000000
       else '0 · not reported'
 
+    // ---- Holdout ----
+    #" Time holdout for rule evaluation: 'train' = event_year 2015–2021 (used to choose Rule B), 'test' = 2022–2024 (report this). Filter with where: split = 'test'.
+    split is pick 'train' when event_year <= 2021 else 'test'
+
+    // ---- Alert rules: report-time information only; never null (missing inputs = no alert) ----
+    #" Rule A (baseline) alert: event_type is 'Tornado', 'Flash Flood', 'Hurricane (Typhoon)' or 'Wildfire'. Uses event_type only. Never null.
+    rule_a_alert is
+      pick true when event_type ? 'Tornado' | 'Flash Flood' | 'Hurricane (Typhoon)' | 'Wildfire'
+      else false
+    #" Rule B alert, report-time info only, settings chosen on train (2015–2021) by maximising F1: always for Strong Wind, Lightning, Hurricane (Typhoon), Tornado (any rating; EF not used), Tropical Storm, Tropical Depression, Lake-Effect Snow, Lakeshore Flood, Sleet, Dust Devil, Marine Strong Wind; Hail with measured size MAGNITUDE >= 3 inches; Thunderstorm Wind in 29 listed states; Flash Flood in 23 listed states (states where train damage rate >= 35%). Never null.
+    rule_b_alert is
+      pick true when event_type ? 'Strong Wind' | 'Lightning' | 'Hurricane (Typhoon)' | 'Tornado'
+        | 'Tropical Storm' | 'Tropical Depression' | 'Lake-Effect Snow' | 'Lakeshore Flood'
+        | 'Sleet' | 'Dust Devil' | 'Marine Strong Wind'
+      pick true when event_type = 'Hail' and MAGNITUDE >= 3
+      pick true when event_type = 'Thunderstorm Wind' and state ?
+        'ALABAMA' | 'ARIZONA' | 'CALIFORNIA' | 'CONNECTICUT' | 'DISTRICT OF COLUMBIA' | 'FLORIDA'
+        | 'GEORGIA' | 'INDIANA' | 'IOWA' | 'KENTUCKY' | 'LOUISIANA' | 'MARYLAND' | 'MASSACHUSETTS'
+        | 'MICHIGAN' | 'MISSISSIPPI' | 'NEW YORK' | 'NORTH CAROLINA' | 'OHIO' | 'PENNSYLVANIA'
+        | 'PUERTO RICO' | 'RHODE ISLAND' | 'SOUTH CAROLINA' | 'TENNESSEE' | 'TEXAS' | 'VERMONT'
+        | 'VIRGINIA' | 'WASHINGTON' | 'WEST VIRGINIA' | 'WISCONSIN'
+      pick true when event_type = 'Flash Flood' and state ?
+        'AMERICAN SAMOA' | 'ARIZONA' | 'CALIFORNIA' | 'INDIANA' | 'IOWA' | 'KENTUCKY' | 'MAINE'
+        | 'MASSACHUSETTS' | 'MICHIGAN' | 'MISSISSIPPI' | 'NEVADA' | 'NEW HAMPSHIRE' | 'NEW MEXICO'
+        | 'NEW YORK' | 'NORTH CAROLINA' | 'NORTH DAKOTA' | 'OHIO' | 'PENNSYLVANIA' | 'SOUTH CAROLINA'
+        | 'VERMONT' | 'WASHINGTON' | 'WEST VIRGINIA' | 'WISCONSIN'
+      else false
+
   measure:
+    // ---- Volume ----
+    #" Number of rows (event × county/zone). Formula: count().
     # number="#,##0"
     event_count is count()
+    #" Rows where damage was reported (damage_property_usd not null, including $0). Denominator for every damage rate and rule score.
+    # number="#,##0"
+    reported_event_count is count() { where: is_reported }
+    #" Sum of deaths (direct + indirect). Formula: sum(DEATHS_DIRECT + DEATHS_INDIRECT).
     # number="#,##0"
     total_deaths is deaths.sum()
+    #" Sum of injuries (direct + indirect). Formula: sum(INJURIES_DIRECT + INJURIES_INDIRECT).
     # number="#,##0"
     total_injuries is injuries.sum()
-    #" Property damage total...crop damage not included
+    #" Total property damage in USD. Formula: sum(damage_property_usd); not-reported rows add nothing; crop damage not included.
     # number="$#,##0"
     total_damage is damage_property_usd.sum()
-
-    #" Events that killed at least one person
+    #" Rows that killed at least one person. Formula: count() where deaths > 0.
+    # number="#,##0"
     deadly_event_count is event_count { where: is_deadly }
-    #" Events with more than $0 of property damage
+    #" Rows with damage_property_usd > 0 (not-reported rows are never counted).
+    # number="#,##0"
     damaging_event_count is event_count { where: is_damaging }
-    #" Number of tornado events
+    #" Number of Tornado rows. Formula: count() where event_type = 'Tornado'.
+    # number="#,##0"
     tornado_count is event_count { where: event_type = 'Tornado' }
 
-    #" Percent of events that killed at least one person
+    // ---- Rates ----
+    #" Share of rows that killed at least one person. Formula: deadly_event_count / event_count.
     # percent
     pct_deadly is deadly_event_count / event_count
-    #" Percent of events that caused property damage
+    #" Base damage rate: share of reported rows with damage > 0. Formula: damaging_event_count / reported_event_count. Excludes not-reported rows; null if no reported rows.
     # percent
-    pct_damaging is damaging_event_count / event_count
-    #" Deaths per 1,000 events: total deaths ÷ event count × 1,000
+    damage_base_rate is damaging_event_count / reported_event_count
+    #" Same as damage_base_rate (damaging / reported rows; not-reported rows excluded). Kept for existing views.
+    # percent
+    pct_damaging is damage_base_rate
+    #" Deaths per 1,000 rows. Formula: total_deaths / event_count × 1000.
     # number="0.0"
     deaths_per_1000_events is total_deaths / event_count * 1000
-    #" This group's deaths as a percent of all deaths in the query result
+    #" This group's share of all deaths in the query result. Formula: total_deaths / all(total_deaths); null when the total is 0.
     # percent
     pct_of_deaths is total_deaths / all(total_deaths)
 
+    // ---- Rule A scoring (reported rows only) ----
+    #" Rule A true positives: reported rows with rule_a_alert and damage > 0.
+    # number="#,##0"
+    rule_a_true_positives is count() { where: rule_a_alert and damage_property_usd > 0 }
+    #" Rule A false positives: reported rows with rule_a_alert and damage = 0.
+    # number="#,##0"
+    rule_a_false_positives is count() { where: rule_a_alert and damage_property_usd = 0 }
+    #" Rule A false negatives: reported rows without rule_a_alert but damage > 0.
+    # number="#,##0"
+    rule_a_false_negatives is count() { where: not rule_a_alert and damage_property_usd > 0 }
+    #" Rule A true negatives: reported rows without rule_a_alert and damage = 0.
+    # number="#,##0"
+    rule_a_true_negatives is count() { where: not rule_a_alert and damage_property_usd = 0 }
+    #" Rule A precision: TP / (TP + FP), share of alerted reported rows that were damaging. Null when Rule A flags no reported rows.
+    # percent
+    rule_a_precision is rule_a_true_positives / (rule_a_true_positives + rule_a_false_positives)
+    #" Rule A recall: TP / (TP + FN), share of damaging rows that Rule A flagged. Null when there are no damaging rows.
+    # percent
+    rule_a_recall is rule_a_true_positives / (rule_a_true_positives + rule_a_false_negatives)
+    #" Rule A F1: 2·TP / (2·TP + FP + FN), the harmonic mean of precision and recall. Null when TP + FP + FN = 0.
+    # number="0.000"
+    rule_a_f1 is 2 * rule_a_true_positives / (2 * rule_a_true_positives + rule_a_false_positives + rule_a_false_negatives)
+    #" Rule A false positive rate: FP / (FP + TN), share of $0-damage reported rows that Rule A flagged. Null when there are no $0 rows.
+    # percent
+    rule_a_false_positive_rate is rule_a_false_positives / (rule_a_false_positives + rule_a_true_negatives)
+    #" Rule A lift: rule_a_precision / damage_base_rate. 1.0 = no better than chance; null when either is null or the base rate is 0.
+    # number="0.00"
+    rule_a_lift is rule_a_precision / damage_base_rate
+    #" Rule A alert rate (cost): share of reported rows Rule A flags. Formula: (TP + FP) / reported_event_count; null if no reported rows.
+    # percent
+    rule_a_alert_rate is (rule_a_true_positives + rule_a_false_positives) / reported_event_count
+    #" Rule A accuracy: (TP + TN) / reported_event_count. MISLEADING with ~75% $0 rows: compare with always_no_damage_accuracy; prefer F1.
+    # percent
+    rule_a_accuracy is (rule_a_true_positives + rule_a_true_negatives) / reported_event_count
+
+    // ---- Rule B scoring (reported rows only) ----
+    #" Rule B true positives: reported rows with rule_b_alert and damage > 0.
+    # number="#,##0"
+    rule_b_true_positives is count() { where: rule_b_alert and damage_property_usd > 0 }
+    #" Rule B false positives: reported rows with rule_b_alert and damage = 0.
+    # number="#,##0"
+    rule_b_false_positives is count() { where: rule_b_alert and damage_property_usd = 0 }
+    #" Rule B false negatives: reported rows without rule_b_alert but damage > 0.
+    # number="#,##0"
+    rule_b_false_negatives is count() { where: not rule_b_alert and damage_property_usd > 0 }
+    #" Rule B true negatives: reported rows without rule_b_alert and damage = 0.
+    # number="#,##0"
+    rule_b_true_negatives is count() { where: not rule_b_alert and damage_property_usd = 0 }
+    #" Rule B precision: TP / (TP + FP), share of alerted reported rows that were damaging. Null when Rule B flags no reported rows.
+    # percent
+    rule_b_precision is rule_b_true_positives / (rule_b_true_positives + rule_b_false_positives)
+    #" Rule B recall: TP / (TP + FN), share of damaging rows that Rule B flagged. Null when there are no damaging rows.
+    # percent
+    rule_b_recall is rule_b_true_positives / (rule_b_true_positives + rule_b_false_negatives)
+    #" Rule B F1: 2·TP / (2·TP + FP + FN), the harmonic mean of precision and recall. Null when TP + FP + FN = 0.
+    # number="0.000"
+    rule_b_f1 is 2 * rule_b_true_positives / (2 * rule_b_true_positives + rule_b_false_positives + rule_b_false_negatives)
+    #" Rule B false positive rate: FP / (FP + TN), share of $0-damage reported rows that Rule B flagged. Null when there are no $0 rows.
+    # percent
+    rule_b_false_positive_rate is rule_b_false_positives / (rule_b_false_positives + rule_b_true_negatives)
+    #" Rule B lift: rule_b_precision / damage_base_rate. 1.0 = no better than chance; null when either is null or the base rate is 0.
+    # number="0.00"
+    rule_b_lift is rule_b_precision / damage_base_rate
+    #" Rule B alert rate (cost): share of reported rows Rule B flags. Formula: (TP + FP) / reported_event_count; null if no reported rows.
+    # percent
+    rule_b_alert_rate is (rule_b_true_positives + rule_b_false_positives) / reported_event_count
+    #" Rule B accuracy: (TP + TN) / reported_event_count. MISLEADING with ~75% $0 rows: compare with always_no_damage_accuracy; prefer F1.
+    # percent
+    rule_b_accuracy is (rule_b_true_positives + rule_b_true_negatives) / reported_event_count
+
+    // ---- Trivial baseline ----
+    #" Accuracy of always predicting "no damage": $0-damage reported rows / reported_event_count = 1 − damage_base_rate. MISLEADING: ~75% while catching zero damaging storms (recall 0). Shown only to expose why accuracy is a poor metric here.
+    # percent
+    always_no_damage_accuracy is count() { where: damage_property_usd = 0 } / reported_event_count
+
+  #" Top 10 event types by number of rows.
   # bar_chart
   view: by_event_type is {
     group_by: event_type
@@ -76,6 +323,7 @@ source: storms is duckdb.table('https://huggingface.co/datasets/k1mdayot/citibik
     limit: 10
   }
 
+  #" Rows per year, 2015–2024, in year order.
   # line_chart
   view: by_year is {
     group_by: event_year
@@ -83,6 +331,7 @@ source: storms is duckdb.table('https://huggingface.co/datasets/k1mdayot/citibik
     order_by: event_year
   }
 
+  #" Top 10 event types by total deaths (direct + indirect).
   # bar_chart
   view: deaths_by_type is {
     group_by: event_type
@@ -90,6 +339,7 @@ source: storms is duckdb.table('https://huggingface.co/datasets/k1mdayot/citibik
     limit: 10
   }
 
+  #" Rows per meteorological season, Spring → Winter.
   # bar_chart
   view: by_season is {
     group_by: season
@@ -97,6 +347,7 @@ source: storms is duckdb.table('https://huggingface.co/datasets/k1mdayot/citibik
     order_by: season
   }
 
+  #" Rows per calendar month, January (1) → December (12).
   # line_chart
   view: by_month is {
     group_by: month_num
@@ -104,18 +355,47 @@ source: storms is duckdb.table('https://huggingface.co/datasets/k1mdayot/citibik
     order_by: month_num
   }
 
+  #" Top 10 states/territories/marine zones by row count, with deaths and property damage.
   view: top_states is {
     group_by: state
     aggregate: event_count, total_deaths, total_damage
     limit: 10
   }
 
-  #" A one-state filtered dashboard
+  #" One-state summary dashboard: KPIs (pct_damaging excludes not-reported rows) plus yearly, type, deaths and season breakdowns. Filter by state before running.
   # dashboard
   view: state_report is {
     aggregate: event_count, total_deaths, total_damage, pct_damaging
     nest: by_year, by_event_type, deaths_by_type, by_season
   }
+
+  #" Rule A vs Rule B scorecard on reported rows, one row per split (test first, then train): base rate, then precision, recall, F1, FPR, lift, alert rate and accuracy per rule, plus the misleading always-no-damage accuracy.
+  view: rule_scorecard is {
+    group_by: split
+    aggregate:
+      reported_event_count
+      damaging_event_count
+      damage_base_rate
+      rule_a_precision
+      rule_a_recall
+      rule_a_f1
+      rule_a_false_positive_rate
+      rule_a_lift
+      rule_a_alert_rate
+      rule_a_accuracy
+      rule_b_precision
+      rule_b_recall
+      rule_b_f1
+      rule_b_false_positive_rate
+      rule_b_lift
+      rule_b_alert_rate
+      rule_b_accuracy
+      always_no_damage_accuracy
+    order_by: split
+  }
+
+  #" The main rule result: rule_scorecard on the test period only (split = 'test', 2022–2024).
+  view: rule_scorecard_test is rule_scorecard + { where: split = 'test' }
 }
 
 // ---------------------------------------------------------------------------

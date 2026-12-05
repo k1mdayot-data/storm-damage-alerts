@@ -1,0 +1,155 @@
+##! experimental.givens
+
+#" One row per NOAA storm event, 2015–2024 (all U.S. states, territories and marine zones).
+source: storms is duckdb.table('https://huggingface.co/datasets/k1mdayot/citibike-assignment/resolve/main/storm_events_2015_2024_zstd.parquet') extend {
+  rename:
+    event_id is EVENT_ID
+    event_type is EVENT_TYPE
+    state is STATE
+    tornado_scale is TOR_F_SCALE
+  primary_key: event_id
+
+  dimension:
+    #" Year the event began
+    # number="0"
+    event_year is `YEAR`
+    #" Direct + indirect deaths caused by event
+    deaths is DEATHS_DIRECT + DEATHS_INDIRECT
+    #" Direct + indirect injuries caused by event
+    injuries is INJURIES_DIRECT + INJURIES_INDIRECT
+    #" True when the event killed at least one person (direct or indirect)
+    is_deadly is DEATHS_DIRECT + DEATHS_INDIRECT > 0
+    #" True when the event caused more than $0 of reported property damage
+    is_damaging is damage_property_usd > 0
+    #" Month number (1 = January) the event began
+    month_num is month(begin_date)
+    #" Season: Spring = Mar–May, Summer = Jun–Aug, Fall = Sep–Nov, Winter = Dec–Feb
+    season is month_num ?
+      pick '4 · Winter' when < 3
+      pick '1 · Spring' when < 6
+      pick '2 · Summer' when < 9
+      pick '3 · Fall' when < 12
+      else '4 · Winter'
+    #" Size of reported property damage. 'not reported' means damage was left blank.
+    damage_band is damage_property_usd ?
+      pick '1 · none' when = 0
+      pick '2 · under $10K' when < 10000
+      pick '3 · $10K to $1M' when < 1000000
+      pick '4 · $1M or more' when >= 1000000
+      else '0 · not reported'
+
+  measure:
+    # number="#,##0"
+    event_count is count()
+    # number="#,##0"
+    total_deaths is deaths.sum()
+    # number="#,##0"
+    total_injuries is injuries.sum()
+    #" Property damage total...crop damage not included
+    # number="$#,##0"
+    total_damage is damage_property_usd.sum()
+
+    #" Events that killed at least one person
+    deadly_event_count is event_count { where: is_deadly }
+    #" Events with more than $0 of property damage
+    damaging_event_count is event_count { where: is_damaging }
+    #" Number of tornado events
+    tornado_count is event_count { where: event_type = 'Tornado' }
+
+    #" Percent of events that killed at least one person
+    # percent
+    pct_deadly is deadly_event_count / event_count
+    #" Percent of events that caused property damage
+    # percent
+    pct_damaging is damaging_event_count / event_count
+    #" Deaths per 1,000 events: total deaths ÷ event count × 1,000
+    # number="0.0"
+    deaths_per_1000_events is total_deaths / event_count * 1000
+    #" This group's deaths as a percent of all deaths in the query result
+    # percent
+    pct_of_deaths is total_deaths / all(total_deaths)
+
+  # bar_chart
+  view: by_event_type is {
+    group_by: event_type
+    aggregate: event_count
+    limit: 10
+  }
+
+  # line_chart
+  view: by_year is {
+    group_by: event_year
+    aggregate: event_count
+    order_by: event_year
+  }
+
+  # bar_chart
+  view: deaths_by_type is {
+    group_by: event_type
+    aggregate: total_deaths
+    limit: 10
+  }
+
+  # bar_chart
+  view: by_season is {
+    group_by: season
+    aggregate: event_count
+    order_by: season
+  }
+
+  # line_chart
+  view: by_month is {
+    group_by: month_num
+    aggregate: event_count
+    order_by: month_num
+  }
+
+  view: top_states is {
+    group_by: state
+    aggregate: event_count, total_deaths, total_damage
+    limit: 10
+  }
+
+  #" A one-state filtered dashboard
+  # dashboard
+  view: state_report is {
+    aggregate: event_count, total_deaths, total_damage, pct_damaging
+    nest: by_year, by_event_type, deaths_by_type, by_season
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Dashboard menus (givens). Each dashboard applies them in its own where:.
+// f'' = no filter (All).
+// ---------------------------------------------------------------------------
+given:
+  # label="State" control=select suggest { query=state_suggest dimension=state }
+  STATE :: filter<string> is f''
+  # label="Event type" control=multiselect suggest { query=event_type_suggest dimension=event_type }
+  EVENT_TYPES :: filter<string> is f''
+  # label="Year" range_min=2015 range_max=2024 suggest { query=year_suggest dimension=event_year }
+  YEAR_RANGE :: filter<number> is f'[2015 to 2024]'
+
+#" Options for the State menu (narrowed by the chosen years)
+query: state_suggest is storms -> {
+  where: event_year ~ $YEAR_RANGE
+  group_by: state
+  order_by: state
+  limit: 500
+}
+
+#" Options for the Event type menu: narrowed by the chosen state and years
+query: event_type_suggest is storms -> {
+  where:
+    state ~ $STATE,
+    event_year ~ $YEAR_RANGE
+  group_by: event_type
+  order_by: event_type
+  limit: 500
+}
+
+#" Options for the Year slider
+query: year_suggest is storms -> {
+  group_by: event_year
+  order_by: event_year
+}
