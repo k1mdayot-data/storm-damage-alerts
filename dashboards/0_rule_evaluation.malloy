@@ -7,7 +7,7 @@ import "../dayot_semantic_model.malloy"
 // Layout and titles live in rule_evaluation.jsx; every query and filter lives here.
 
 #" Which alert rule should county emergency managers use to send damage-assessment crews, judged on held-out 2022–2024 storms?
-# artifact { title="Which alert rule should send damage-assessment crews?" } dashboard { columns=12 }
+# artifact { name="rule_evaluation" title="Which alert rule should send damage-assessment crews?" } dashboard { columns=12 }
 query: rule_evaluation is storms -> {
   // All three menus apply to every number on the page. No Year menu here:
   // Period (SPLIT) already sets the years, and a second year filter could contradict it.

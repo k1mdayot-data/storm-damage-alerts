@@ -46,7 +46,7 @@ With no state picked, the KPI tiles and the "states hit hardest" charts count th
 
 ## Rule evaluation dashboard
 
-`dashboards/rule_evaluation.malloy` (queries and filters) and `dashboards/rule_evaluation.jsx` (layout) answer one decision: **which alert rule should county emergency managers use to send damage-assessment crews?**
+`dashboards/0_rule_evaluation.malloy` (queries and filters) and `dashboards/0_rule_evaluation.jsx` (layout; the `0_` prefix lists it first on the home page, and `name="rule_evaluation"` keeps its URL) answer one decision: **which alert rule should county emergency managers use to send damage-assessment crews?**
 
 - **Top row:** Rule A vs. Rule B precision, recall, F1 and alert rate. Each card shows both values, the gap (B − A) and n, the number of reported events.
 - **Chart:** recall or precision by state for both rules (toggle), weakest Rule B states first. Hover a bar for the gap vs. the other rule and n.
