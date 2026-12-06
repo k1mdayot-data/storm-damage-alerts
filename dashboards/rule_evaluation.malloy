@@ -9,12 +9,12 @@ import "../dayot_semantic_model.malloy"
 #" Which alert rule should county emergency managers use to send damage-assessment crews? Rule A vs. Rule B on reported storm events: precision, recall, F1 and alert rate, held-out test period (2022–2024) by default.
 # artifact { title="Which alert rule should send damage-assessment crews?" } dashboard { columns=12 }
 query: rule_evaluation is storms -> {
-  // All four menus apply to every number on the page.
+  // All three menus apply to every number on the page. No Year menu here:
+  // Period (SPLIT) already sets the years, and a second year filter could contradict it.
   where:
     split ~ $SPLIT,
     state ~ $STATE,
-    event_type ~ $EVENT_TYPES,
-    event_year ~ $YEAR_RANGE
+    event_type ~ $EVENT_TYPES
 
   # colspan=3
   aggregate:
@@ -53,8 +53,7 @@ query: rule_gap_by_state is storms -> {
   where:
     split ~ $SPLIT,
     state ~ $STATE,
-    event_type ~ $EVENT_TYPES,
-    event_year ~ $YEAR_RANGE
+    event_type ~ $EVENT_TYPES
   group_by: state
   aggregate:
     reported_event_count

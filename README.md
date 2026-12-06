@@ -50,7 +50,8 @@ With no state picked, the KPI tiles and the "states hit hardest" charts count th
 
 - **Top row:** Rule A vs. Rule B precision, recall, F1 and alert rate. Each card shows both values, the gap (B − A) and n, the number of reported events.
 - **Chart:** recall or precision by state for both rules (toggle), weakest Rule B states first. Hover a bar for the gap vs. the other rule and n.
-- **Menus:** Period (test 2022–2024 by default, train 2015–2021, or all years), State, Event type, Year.
+- **Menus:** Period (test 2022–2024 by default, train 2015–2021, or all years), State, Event type. There's no Year slider here: Period already sets the years, and two year filters could contradict each other.
+- **Colors** come from the dashboard theme, so text stays high-contrast in light and dark mode. Rule B is the one blue accent; Rule A is gray.
 - **Titles state the takeaway** and are computed from the filtered data, for example "Rule B catches 4.7× more damaging storms than Rule A".
 
 ## One thing the AI got wrong

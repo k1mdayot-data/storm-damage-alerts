@@ -1,12 +1,40 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Controls, Given, Select, VegaChart, filters, useGiven, useQuery, useUrlState } from "@malloyyo/dashboard";
 
-// One accent for Rule B (the candidate), neutral gray for Rule A (the baseline).
+// Bar colors: one accent for Rule B (the candidate), neutral gray for Rule A (the baseline).
+// Both read well on light and dark backgrounds. TEXT never uses these: it uses the theme vars below.
 const RULE_B = "#2563EB";
 const RULE_A = "#9CA3AF";
+// Theme colors (the runtime switches these for light/dark mode).
+// Don't use --dash-panel-bg: it stays white in dark mode, which made inherited light text vanish.
+const FG = "var(--dash-fg, #171717)";
+const BG = "var(--dash-bg, #ffffff)";
 const MUTED = "var(--dash-muted, #6b7280)";
-const BORDER = "var(--dash-border, #e4e6eb)";
-const SURFACE = "var(--dash-panel-bg, #fff)";
+const ACCENT = "var(--dash-accent, #2563eb)"; // Rule B text: #2563eb light, #3b82f6 dark
+const BORDER = "var(--dash-border, #e5e7eb)";
+const SURFACE = "var(--dash-controls-bg, #f9fafb)"; // card surface: #f9fafb light, #141414 dark
+
+// The Vega chart can't read CSS variables, so resolve them to real colors
+// and re-resolve when the OS switches between light and dark mode.
+const LIGHT = { fg: "#171717", muted: "#6b7280", border: "#e5e7eb" };
+function readTheme() {
+  if (typeof window === "undefined" || !window.getComputedStyle) return LIGHT;
+  const cs = window.getComputedStyle(document.documentElement);
+  const v = (name, fallback) => cs.getPropertyValue(name).trim() || fallback;
+  return { fg: v("--dash-fg", LIGHT.fg), muted: v("--dash-muted", LIGHT.muted), border: v("--dash-border", LIGHT.border) };
+}
+function useThemeColors() {
+  const [theme, setTheme] = useState(readTheme);
+  useEffect(() => {
+    setTheme(readTheme());
+    const mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    if (!mq) return undefined;
+    const onChange = () => setTheme(readTheme());
+    mq.addEventListener ? mq.addEventListener("change", onChange) : mq.addListener(onChange);
+    return () => (mq.removeEventListener ? mq.removeEventListener("change", onChange) : mq.removeListener(onChange));
+  }, []);
+  return theme;
+}
 
 // ---------- formatting ----------
 const num = (v) => (v == null ? "—" : Math.round(v).toLocaleString("en-US"));
@@ -73,7 +101,7 @@ function headline(k) {
 function MiniBar({ value, color, max = 1 }) {
   const w = value == null ? 0 : Math.max(0, Math.min(1, value / max)) * 100;
   return (
-    <div style={{ height: 6, background: "rgba(127,127,127,.15)", borderRadius: 3, marginTop: 4 }}>
+    <div style={{ height: 6, background: BORDER, borderRadius: 3, marginTop: 4 }}>
       <div style={{ width: `${w}%`, height: 6, background: color, borderRadius: 3 }} />
     </div>
   );
@@ -81,24 +109,24 @@ function MiniBar({ value, color, max = 1 }) {
 
 function Card({ name, def, a, b, fmt, diff, times, n, detail }) {
   return (
-    <div style={{ border: `1px solid ${BORDER}`, background: SURFACE, borderRadius: 8, padding: "12px 14px" }}>
-      <div style={{ fontWeight: 600 }}>{name}</div>
+    <div style={{ border: `1px solid ${BORDER}`, background: SURFACE, color: FG, borderRadius: 8, padding: "12px 14px" }}>
+      <div style={{ fontWeight: 700, fontSize: 15, color: FG }}>{name}</div>
       <div style={{ fontSize: 12, color: MUTED, minHeight: 32 }}>{def}</div>
       <div style={{ marginTop: 8 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-          <span style={{ fontSize: 13, color: RULE_B, fontWeight: 600 }}>Rule B</span>
-          <span style={{ fontSize: 26, fontWeight: 700, color: RULE_B }}>{fmt(b)}</span>
+          <span style={{ fontSize: 13, color: ACCENT, fontWeight: 700 }}>Rule B</span>
+          <span style={{ fontSize: 26, fontWeight: 700, color: ACCENT }}>{fmt(b)}</span>
         </div>
         <MiniBar value={b} color={RULE_B} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 6 }}>
-          <span style={{ fontSize: 13, color: MUTED }}>Rule A</span>
-          <span style={{ fontSize: 18, fontWeight: 600, color: MUTED }}>{fmt(a)}</span>
+          <span style={{ fontSize: 13, color: FG, fontWeight: 600 }}>Rule A</span>
+          <span style={{ fontSize: 18, fontWeight: 600, color: FG }}>{fmt(a)}</span>
         </div>
         <MiniBar value={a} color={RULE_A} />
       </div>
-      <div style={{ marginTop: 10, fontSize: 13 }}>
+      <div style={{ marginTop: 10, fontSize: 13, color: FG }}>
         <b>B − A: {diff}</b>
-        {times ? <span style={{ color: MUTED }}> ({times} Rule A)</span> : null}
+        {times ? <span> ({times} Rule A)</span> : null}
       </div>
       <div style={{ marginTop: 4, fontSize: 12, color: MUTED }}>
         n = {num(n)} reported events{detail ? ` · ${detail}` : ""}
@@ -142,7 +170,7 @@ function chartTitle(metric, states) {
   };
 }
 
-function buildChart(metric, states) {
+function buildChart(metric, states, theme) {
   const isRecall = metric === "recall";
   const keyB = isRecall ? "rule_b_recall" : "rule_b_precision";
   const keyA = isRecall ? "rule_a_recall" : "rule_a_precision";
@@ -179,7 +207,7 @@ function buildChart(metric, states) {
         type: "nominal",
         sort: ordered.map((s) => titleCase(s.state)),
         title: null,
-        axis: { labelLimit: 160, labelFontSize: 12, ticks: false, domain: false },
+        axis: { labelLimit: 160, labelFontSize: 12, labelColor: theme.fg, ticks: false, domain: false },
       },
       yOffset: { field: "rule", sort: ["Rule B", "Rule A"] },
       x: {
@@ -192,9 +220,11 @@ function buildChart(metric, states) {
             ? "Recall: share of damaging storms that triggered an alert"
             : "Precision: share of alerts that were damaging storms",
           titleFontWeight: "normal",
-          titleColor: "#6b7280",
-          labelColor: "#6b7280",
-          gridColor: "#e5e7eb",
+          titleColor: theme.fg,
+          labelColor: theme.fg,
+          titleFontSize: 12,
+          labelFontSize: 12,
+          gridColor: theme.border,
           domain: false,
         },
       },
@@ -202,7 +232,7 @@ function buildChart(metric, states) {
         field: "rule",
         type: "nominal",
         scale: { domain: ["Rule B", "Rule A"], range: [RULE_B, RULE_A] },
-        legend: { orient: "top", title: null, labelFontSize: 12 },
+        legend: { orient: "top", title: null, labelFontSize: 13, labelColor: theme.fg },
       },
       tooltip: [
         { field: "state", title: "State" },
@@ -213,7 +243,8 @@ function buildChart(metric, states) {
         { field: "tip_reported", title: "Reported events" },
       ],
     },
-    config: { view: { stroke: null }, axis: { labelColor: "#374151" } },
+    background: null,
+    config: { view: { stroke: null }, axis: { labelColor: theme.fg, titleColor: theme.fg } },
   };
   return { spec, rows };
 }
@@ -225,9 +256,10 @@ function Toggle({ value, onChange }) {
       onClick={() => onChange(v)}
       style={{
         padding: "4px 12px",
-        border: `1px solid ${BORDER}`,
-        background: value === v ? "var(--dash-fg, #111)" : "transparent",
-        color: value === v ? "var(--dash-bg, #fff)" : "inherit",
+        border: `1px solid ${FG}`,
+        background: value === v ? FG : BG,
+        color: value === v ? BG : FG,
+        fontWeight: value === v ? 700 : 500,
         cursor: "pointer",
         fontSize: 13,
       }}
@@ -235,7 +267,11 @@ function Toggle({ value, onChange }) {
       {text}
     </button>
   );
-  return <div style={{ display: "inline-flex", gap: 0 }}>{[opt("recall", "Recall"), opt("precision", "Precision")]}</div>;
+  return (
+    <div role="group" aria-label="Chart metric" style={{ display: "inline-flex", gap: 0 }}>
+      {[opt("recall", "Recall"), opt("precision", "Precision")]}
+    </div>
+  );
 }
 
 // ---------- page ----------
@@ -244,24 +280,26 @@ export default function Dashboard({ givens }) {
   const [metric, setMetric] = useUrlState("metric", "recall");
   const kpi = useQuery({ query: "rule_evaluation", givens });
   const byState = useQuery({ query: "rule_gap_by_state", givens });
+  const theme = useThemeColors();
 
   const k = kpi.rows && kpi.rows[0];
   const empty = k && !k.reported_event_count;
   const h = k && !empty ? headline(k) : null;
   const states = byState.rows || [];
   const ct = chartTitle(metric, states);
-  const chart = buildChart(metric, states);
+  const chart = buildChart(metric, states, theme);
 
   return (
-    <div style={{ maxWidth: 1180, margin: "0 auto", padding: "20px 24px 40px" }}>
+    <div style={{ background: BG, color: FG, minHeight: "100vh" }}>
+    <div style={{ maxWidth: 1180, margin: "0 auto", padding: "20px 24px 40px", color: FG }}>
       {/* DECIDE: the decision this page supports */}
       <div style={{ fontSize: 12, letterSpacing: ".06em", textTransform: "uppercase", color: MUTED }}>Decision</div>
-      <h1 style={{ margin: "2px 0 4px", fontSize: 24 }}>
+      <h1 style={{ margin: "2px 0 4px", fontSize: 24, color: FG }}>
         Which alert rule should county emergency managers use to send damage-assessment crews?
       </h1>
       <div style={{ color: MUTED, fontSize: 14, marginBottom: 12 }}>
-        <b style={{ color: RULE_A }}>Rule A</b>: Tornado, Flash Flood, Hurricane or Wildfire.{" "}
-        <b style={{ color: RULE_B }}>Rule B</b>: report-time rule (event type, state, measured hail size), tuned on 2015–2021.
+        <b style={{ color: FG }}>Rule A</b>: Tornado, Flash Flood, Hurricane or Wildfire.{" "}
+        <b style={{ color: ACCENT }}>Rule B</b>: report-time rule (event type, state, measured hail size), tuned on 2015–2021.
       </div>
 
       <Controls>
@@ -276,7 +314,6 @@ export default function Dashboard({ givens }) {
         />
         <Given name="STATE" />
         <Given name="EVENT_TYPES" />
-        <Given name="YEAR_RANGE" />
       </Controls>
 
       <div style={{ fontSize: 13, color: MUTED, margin: "10px 0 4px" }}>{periodLabel(split.value)}</div>
@@ -288,11 +325,11 @@ export default function Dashboard({ givens }) {
         <div style={{ color: MUTED, padding: 24 }}>Loading…</div>
       ) : empty ? (
         <div style={{ color: MUTED, padding: 24 }}>
-          No reported events match these filters. Check that the Period and Year menus overlap.
+          No reported events match these filters. Try another state or event type.
         </div>
       ) : (
         <div style={{ opacity: kpi.loading ? 0.5 : 1, transition: "opacity .15s" }}>
-          <h2 style={{ margin: "6px 0 2px", fontSize: 20 }}>{h.title}</h2>
+          <h2 style={{ margin: "6px 0 2px", fontSize: 20, color: FG }}>{h.title}</h2>
           <div style={{ color: MUTED, fontSize: 14, marginBottom: 12 }}>{h.sub}</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 12 }}>
             <Card
@@ -340,10 +377,10 @@ export default function Dashboard({ givens }) {
       )}
 
       {/* STACK 2: where Rule B wins or struggles */}
-      <div style={{ marginTop: 28, border: `1px solid ${BORDER}`, background: SURFACE, borderRadius: 8, padding: "14px 16px" }}>
+      <div style={{ marginTop: 28, border: `1px solid ${BORDER}`, background: SURFACE, color: FG, borderRadius: 8, padding: "14px 16px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
           <div style={{ flex: "1 1 520px" }}>
-            <h2 style={{ margin: 0, fontSize: 18 }}>{ct.title}</h2>
+            <h2 style={{ margin: 0, fontSize: 18, color: FG }}>{ct.title}</h2>
             <div style={{ color: MUTED, fontSize: 13, marginTop: 2 }}>{ct.sub}</div>
           </div>
           <Toggle value={metric} onChange={setMetric} />
@@ -365,12 +402,13 @@ export default function Dashboard({ givens }) {
 
       {/* VERIFY: how these numbers are computed */}
       <div style={{ fontSize: 12, color: MUTED, marginTop: 20, lineHeight: 1.6 }}>
-        <b>How to read this.</b> Scored on reported events only (rows where NOAA recorded a property-damage
+        <b style={{ color: FG }}>How to read this.</b> Scored on reported events only (rows where NOAA recorded a property-damage
         figure); "damaging" means property damage above $0. Both rules use only information known when a
         storm is reported. Rule B's settings were chosen on 2015–2021, so 2022–2024 is a fair test.
         Accuracy is left out on purpose: a rule that never alerts already scores about 76% because most
         reported storms cause no damage. Numbers come from the model's rule_a_* / rule_b_* measures.
       </div>
+    </div>
     </div>
   );
 }
