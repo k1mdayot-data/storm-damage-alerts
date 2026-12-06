@@ -1,6 +1,6 @@
 import React from "react";
 import { VegaChart, useQuery } from "@malloyyo/dashboard";
-import { EvalPage, METRICS, RULE_A, RULE_B, prepare, tooltipLines, useThemeColors } from "./eval_shared.jsx";
+import { EvalPage, METRICS, RULE_A, RULE_B, barLabel, prepare, tooltipLines, useThemeColors } from "./eval_shared.jsx";
 
 // Version 1 of the key evaluation view: Vega-Lite via <VegaChart>.
 //
@@ -27,10 +27,12 @@ export function buildVegaSpec(prep, metric, theme, tip = TOOLTIP_DESIGN) {
       rows.push({
         type: t.type,
         rule,
-        value: mine,
+        value: mine, // null = no alerts → no bar
+        label: barLabel(mine),
+        label_x: mine ?? 0, // "no alerts" sits at the zero line
         ...lines,
         // per-bar design fields
-        b_value: mine == null ? "no alerts sent" : `${(mine * 100).toFixed(1)}%`,
+        b_value: mine == null ? "no alerts" : `${(mine * 100).toFixed(1)}%`,
         b_gap: mine == null || other == null ? "—" : `${mine - other >= 0 ? "+" : "−"}${Math.abs((mine - other) * 100).toFixed(1)} pts vs ${rule === "Rule B" ? "Rule A" : "Rule B"}`,
         b_n:
           metric === "recall"
@@ -57,7 +59,7 @@ export function buildVegaSpec(prep, metric, theme, tip = TOOLTIP_DESIGN) {
   };
   const x = {
     type: "quantitative",
-    scale: { domain: [0, 1], zero: true },
+    scale: { domain: [0, 1.16], zero: true, nice: false }, // starts at 0; headroom for value labels
     axis: {
       format: ".0%",
       title: METRICS[metric].axis,
@@ -67,10 +69,11 @@ export function buildVegaSpec(prep, metric, theme, tip = TOOLTIP_DESIGN) {
       labelColor: theme.fg,
       gridColor: theme.border,
       domain: false,
-      tickCount: 5,
+      values: [0, 0.25, 0.5, 0.75, 1],
     },
   };
   const bars = {
+    transform: [{ filter: "datum.value != null" }], // no alerts → no bar
     mark: { type: "bar", cornerRadiusEnd: 2, tooltip: tip === "bar" ? true : undefined },
     encoding: {
       y,
@@ -90,6 +93,17 @@ export function buildVegaSpec(prep, metric, theme, tip = TOOLTIP_DESIGN) {
     });
   }
   layers.push(bars);
+  // Value label for every bar; "no alerts" (null) is written at the zero line.
+  layers.push({
+    mark: { type: "text", align: "left", baseline: "middle", dx: 4, fontSize: 11, color: theme.fg, tooltip: tip === "row" ? true : undefined },
+    encoding: {
+      y,
+      yOffset: { field: "rule", sort: ["Rule B", "Rule A"] },
+      x: { field: "label_x", type: "quantitative", scale: x.scale, axis: null },
+      text: { field: "label" },
+      tooltip: tip === "bar" ? barTooltip : rowTooltip,
+    },
+  });
   return {
     spec: {
       height: Math.max(60, order.length * 30),

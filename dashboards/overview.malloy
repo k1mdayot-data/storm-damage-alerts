@@ -1,7 +1,7 @@
 ##! experimental.givens
 import "../dayot_semantic_model.malloy"
 
-#" U.S. storm events 2015–2024: which event types are most common and most damaging, how events changed by year, and which states are hit hardest.
+#" Which storm types and states saw the most events, deaths and property damage from 2015 to 2024.
 # artifact { title="Storm Events Overview" } dashboard { columns=12 }
 query: overview is storms -> {
   // Every menu applies to every tile: this stage-level where: filters all KPIs and nests.

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import Plotly from "plotly.js-dist-min";
 import { useQuery } from "@malloyyo/dashboard";
-import { EvalPage, METRICS, RULE_A, RULE_B, prepare, tooltipLines, useThemeColors } from "./eval_shared.jsx";
+import { EvalPage, METRICS, RULE_A, RULE_B, barLabel, prepare, tooltipLines, useThemeColors } from "./eval_shared.jsx";
 
 // Version 3 of the key evaluation view: Plotly (plotly.js-dist-min, installed in
 // the project's node_modules and bundled into this dashboard's page only).
@@ -18,8 +18,8 @@ import { EvalPage, METRICS, RULE_A, RULE_B, prepare, tooltipLines, useThemeColor
 // by side, matching the Vega and React versions.
 export const TOOLTIP_DESIGN = "unified";
 
-const show = (v) => (v == null ? "no alerts sent" : `${(v * 100).toFixed(1)}%`);
-const short = (v) => (v == null ? "no alerts" : `${Math.round(v * 100)}%`);
+const show = (v) => (v == null ? "no alerts" : `${(v * 100).toFixed(1)}%`);
+const CLEAR = "rgba(0,0,0,0)";
 
 export function buildPlotly(prep, metric, theme, tip = TOOLTIP_DESIGN) {
   const label = METRICS[metric].label.toLowerCase();
@@ -33,16 +33,22 @@ export function buildPlotly(prep, metric, theme, tip = TOOLTIP_DESIGN) {
       orientation: "h",
       name: rule,
       y,
-      // null (no alerts) is drawn as an empty bar at 0 so it still shows up in hover.
+      // null (no alerts): the point stays at 0 so its "no alerts" label and hover
+      // line still appear, but it is fully transparent, so no bar is drawn.
       x: prep.types.map((t) => t[metric][key] ?? 0),
-      marker: { color },
-      text: prep.types.map((t) => short(t[metric][key])),
+      marker: { color: prep.types.map((t) => (t[metric][key] == null ? CLEAR : color)), line: { width: 0 } },
+      text: prep.types.map((t) => barLabel(t[metric][key])),
       textposition: "outside",
       cliponaxis: false,
       textfont: { color: theme.fg, size: 11 },
       customdata: prep.types.map((t, i) => {
         const m = t[metric];
-        const gap = m[key] == null || m[other] == null ? "—" : `${m[key] - m[other] >= 0 ? "+" : "−"}${Math.abs((m[key] - m[other]) * 100).toFixed(1)} pts vs ${otherName}`;
+        const gap =
+          m[key] == null
+            ? `n/a (${rule} sent no alerts)`
+            : m[other] == null
+              ? `n/a (${otherName} sent no alerts)`
+              : `${m[key] - m[other] >= 0 ? "+" : "−"}${Math.abs((m[key] - m[other]) * 100).toFixed(1)} pts vs ${otherName}`;
         const n = metric === "recall" ? lines[i].n : `${(key === "b" ? t.alertsB : t.alertsA).toLocaleString("en-US")} alerts sent`;
         return [show(m[key]), gap, n];
       }),

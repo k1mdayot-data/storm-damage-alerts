@@ -46,8 +46,10 @@ export function useThemeColors() {
 
 // ---------- formatting ----------
 export const num = (v) => (v == null ? "—" : Math.round(v).toLocaleString("en-US"));
-export const pct = (v) => (v == null ? "—" : `${(v * 100).toFixed(1)}%`);
-const pct0 = (v) => `${Math.round(v * 100)}%`;
+export const pct = (v) => (clean(v) == null ? "no alerts" : `${(v * 100).toFixed(1)}%`);
+const pct0 = (v) => (clean(v) == null ? "no alerts" : `${Math.round(v * 100)}%`);
+// Short value label used on/next to bars in all three versions.
+export const barLabel = (v) => (clean(v) == null ? "no alerts" : `${Math.round(v * 100)}%`);
 export const pts = (d) => (d == null ? "—" : `${d >= 0 ? "+" : "−"}${Math.abs(d * 100).toFixed(1)} pts`);
 const listOf = (xs, conj = "and") => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} ${conj} ${xs[xs.length - 1]}`);
 const ratio = (a, b) => (b > 0 ? (a / b >= 10 ? `${Math.round(a / b)}×` : `${(a / b).toFixed(1)}×`) : null);
@@ -65,16 +67,25 @@ export const METRICS = {
 
 // ---------- data → rows, titles and tooltip text ----------
 // Rows keep the query order (most damaging event types first).
+// A metric is "missing" unless it's a finite number. In the browser, DuckDB-WASM
+// returns NaN for 0/0 (e.g. precision when a rule sent no alerts), where the local
+// engine returns null, so both must mean "no alerts", never "NaN%".
+export const clean = (v) => {
+  const n = typeof v === "string" && v.trim() !== "" ? Number(v) : v;
+  return typeof n === "number" && Number.isFinite(n) ? n : null;
+};
+const count = (v) => clean(v) ?? 0;
+
 export function prepare(queryRows) {
   const types = (queryRows || []).map((r) => ({
     type: r.event_type,
-    damaging: r.damaging_event_count,
-    alertsA: r.rule_a_alerts,
-    alertsB: r.rule_b_alerts,
-    caughtA: r.rule_a_true_positives,
-    caughtB: r.rule_b_true_positives,
-    recall: { a: r.rule_a_recall, b: r.rule_b_recall },
-    precision: { a: r.rule_a_precision, b: r.rule_b_precision },
+    damaging: count(r.damaging_event_count),
+    alertsA: count(r.rule_a_alerts),
+    alertsB: count(r.rule_b_alerts),
+    caughtA: count(r.rule_a_true_positives),
+    caughtB: count(r.rule_b_true_positives),
+    recall: { a: clean(r.rule_a_recall), b: clean(r.rule_b_recall) },
+    precision: { a: clean(r.rule_a_precision), b: clean(r.rule_b_precision) },
   }));
   return { types, headline: headline(types), titles: { recall: recallTitle(types), precision: precisionTitle(types) } };
 }
@@ -130,7 +141,7 @@ function precisionTitle(types) {
     const bAtLeast = both.filter((t) => t.precision.b >= t.precision.a - 1e-9).length;
     parts.push(`Where both rules alert, Rule B is at least as precise on ${bAtLeast} of ${both.length} (${listOf(both.map((t) => t.type))}).`);
   }
-  parts.push("No bar = that rule sent no alerts for the type.");
+  parts.push("\u201cNo alerts\u201d means that rule sent no alerts for the type, so it has no precision.");
   return { title, sub: parts.join(" ") };
 }
 
@@ -138,8 +149,15 @@ function precisionTitle(types) {
 // both rules' values, the gap between them, and n.
 export function tooltipLines(t, metric) {
   const m = t[metric];
-  const show = (v) => (v == null ? "no alerts sent" : pct(v));
-  const gap = m.a == null || m.b == null ? "— (a rule sent no alerts)" : pts(m.b - m.a);
+  const show = (v) => (v == null ? "no alerts" : pct(v));
+  const gap =
+    m.a == null && m.b == null
+      ? "n/a (neither rule sent alerts)"
+      : m.a == null
+        ? "n/a (Rule A sent no alerts)"
+        : m.b == null
+          ? "n/a (Rule B sent no alerts)"
+          : pts(m.b - m.a);
   const n =
     metric === "recall"
       ? `${num(t.damaging)} damaging storms`

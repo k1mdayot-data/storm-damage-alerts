@@ -4,6 +4,8 @@
 import "../dayot_semantic_model.malloy"   // bare import: brings the menu (given) declarations into scope
 import "eval_shared.malloy"               // the shared, filtered query
 
-#" Which storm types does each alert rule catch? Rule A vs. Rule B recall and precision by event type, drawn with Plotly. Held-out test period (2022–2024) by default.
+#" Rule A vs. Rule B recall and precision by storm type, drawn with Plotly.
 # artifact { title="Rule A vs. Rule B by event type · Plotly" }
-query: eval_plotly is eval_by_event_type
+// The pass-through stage gives this dashboard its own one-sentence description
+// (a plain reference would inherit the shared query's and the model view's docs too).
+query: eval_plotly is eval_by_event_type -> { select: * }

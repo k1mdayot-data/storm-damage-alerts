@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useQuery } from "@malloyyo/dashboard";
-import { BG, BORDER, EvalPage, FG, METRICS, MUTED, RULE_A, RULE_B, pct, prepare, tooltipLines } from "./eval_shared.jsx";
+import { BG, BORDER, EvalPage, FG, METRICS, MUTED, RULE_A, RULE_B, barLabel, pct, prepare, tooltipLines } from "./eval_shared.jsx";
 
 // Version 2 of the key evaluation view: plain React + useQuery, no chart library.
 //
@@ -24,7 +24,7 @@ function Bar({ value, color }) {
   // so 100% lines up with the 100% gridline; the value label sits past the bar's end.
   return (
     <div style={{ position: "relative", height: 12, marginRight: 64 }}>
-      <div style={{ width: `${w}%`, height: 12, background: color, borderRadius: "0 2px 2px 0" }} />
+      {value == null ? null : <div style={{ width: `${w}%`, height: 12, background: color, borderRadius: "0 2px 2px 0" }} />}
       <span
         style={{
           position: "absolute",
@@ -37,7 +37,7 @@ function Bar({ value, color }) {
           fontVariantNumeric: "tabular-nums",
         }}
       >
-        {value == null ? "no alerts" : `${Math.round(value * 100)}%`}
+        {barLabel(value)}
       </span>
     </div>
   );
