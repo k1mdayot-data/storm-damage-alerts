@@ -1,2 +1,2 @@
 globalThis.process||={env:{},platform:'browser',versions:{},argv:[],cwd:()=>'/'};
-import{l as o}from"./chunk-MMJKHX6S.js";var r=null;o(r);
+import{m as o}from"./chunk-NMWDGQMK.js";var r=null;o(r);

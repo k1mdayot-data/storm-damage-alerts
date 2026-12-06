@@ -1,0 +1,22 @@
+{
+  "name": "storm-damage-alerts",
+  "version": "1.0.0",
+  "description": "NOAA storm damage alert rules: Malloy model and dashboards",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {},
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/k1mdayot-data/storm-damage-alerts.git"
+  },
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/k1mdayot-data/storm-damage-alerts/issues"
+  },
+  "homepage": "https://github.com/k1mdayot-data/storm-damage-alerts#readme",
+  "private": true,
+  "dependencies": {
+    "plotly.js-dist-min": "^4.3.1"
+  }
+}

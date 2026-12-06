@@ -54,6 +54,22 @@ With no state picked, the KPI tiles and the "states hit hardest" charts count th
 - **Colors** come from the dashboard theme, so text stays high-contrast in light and dark mode. Rule B is the one blue accent; Rule A is gray.
 - **Titles state the takeaway** and are computed from the filtered data, for example "Rule B catches 4.7× more damaging storms than Rule A".
 
+## One view, three chart technologies
+
+The key evaluation view, **Rule A vs. Rule B recall and precision by event type**, is built three times on the same query and menus, so the chart technologies can be compared:
+
+| Dashboard | Drawn with | Tooltip kept (of two tried) |
+|---|---|---|
+| `dashboards/eval_vega` | Vega-Lite via `<VegaChart>` | A whole-row hover band. Per-bar tooltips left 4 of 12 event types with nothing to hover. |
+| `dashboards/eval_react` | Plain React + `useQuery` | A custom themed box on hover and keyboard focus, chosen over the native `title` attribute (slow, unstyled, no keyboard/touch). |
+| `dashboards/eval_plotly` | Plotly (`plotly.js-dist-min`) | `hovermode: "y unified"` (one box per row), chosen over `"closest"`, which needs the pointer on a bar. |
+
+- **Shared pieces:**
+  - The query is the `rule_eval_by_event_type` view in the model, filtered once in `dashboards/eval_shared.malloy`.
+  - Titles, tooltip text, menus and theme live in `dashboards/eval_shared.jsx`, so all three show the same numbers and words.
+- **Tooltip content** is the same everywhere: both rules' values, the gap (B − A) and n. n is the damaging storms for recall and the alerts sent by each rule for precision.
+- **Plotly is an npm dependency** (`package.json`). Run `npm install` before bundling. It adds about 4.8 MB, loaded only on the Plotly page.
+
 ## One thing the AI got wrong
 
 When the AI added the year menu, it named the given `YEARS`:
@@ -73,6 +89,8 @@ The malloyyo compile check caught the error right after the edit, before any das
 ```bash
 malloyyo lint            # compile-check the model and every dashboard
 malloyyo dashboard dev   # preview at http://localhost:4173
+
+npm install              # once: installs plotly.js-dist-min for the Plotly dashboard
 
 # rebuild the GitHub Pages site (the title isn't saved in config, so pass it every time)
 malloyyo dashboard bundle --out docs --title "Storm Damage Alerts" --no-serve

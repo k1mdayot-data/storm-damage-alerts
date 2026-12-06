@@ -396,6 +396,27 @@ source: storms is duckdb.table('https://huggingface.co/datasets/k1mdayot/citibik
 
   #" The main rule result: rule_scorecard on the test period only (split = 'test', 2022–2024).
   view: rule_scorecard_test is rule_scorecard + { where: split = 'test' }
+
+  #" Rule A vs. Rule B recall and precision by event type: the 12 event types with the most damaging events (at least 30 each, so rates are stable). Recall's n = damaging events; precision's n = alerts sent by that rule (precision is null when the rule sent no alerts for that type). Add where: split = 'test' for held-out results.
+  view: rule_eval_by_event_type is {
+    group_by: event_type
+    aggregate:
+      reported_event_count
+      damaging_event_count
+      #" Alerts Rule A sent for this event type (precision's n).
+      rule_a_alerts is rule_a_true_positives + rule_a_false_positives
+      #" Alerts Rule B sent for this event type (precision's n).
+      rule_b_alerts is rule_b_true_positives + rule_b_false_positives
+      rule_a_true_positives
+      rule_b_true_positives
+      rule_a_recall
+      rule_b_recall
+      rule_a_precision
+      rule_b_precision
+    having: damaging_event_count >= 30
+    order_by: damaging_event_count desc
+    limit: 12
+  }
 }
 
 // ---------------------------------------------------------------------------

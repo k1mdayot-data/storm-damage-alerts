@@ -1,0 +1,13 @@
+##! experimental.givens
+// Shared include for eval_vega, eval_react and eval_plotly (no # artifact, so
+// it is not a dashboard itself). The three dashboards import this file so they
+// run the SAME query with the SAME menus; only the presentation differs.
+import "../dayot_semantic_model.malloy"
+
+#" Rule A vs. Rule B recall and precision by event type, filtered by the Period (default: held-out test 2022–2024), State and Event type menus.
+query: eval_by_event_type is storms -> rule_eval_by_event_type + {
+  where:
+    split ~ $SPLIT,
+    state ~ $STATE,
+    event_type ~ $EVENT_TYPES
+}
