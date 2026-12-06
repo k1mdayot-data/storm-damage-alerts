@@ -44,6 +44,15 @@ NOAA's `STATE` column records where an event happened, and that isn't always a s
 
 With no state picked, the KPI tiles and the "states hit hardest" charts count these areas too. None of them is in the top 10 by event count, but Gulf of Mexico (9,665 events) and Atlantic North (8,286) come close. To see only the 50 states, pick a single state from the menu.
 
+## Rule evaluation dashboard
+
+`dashboards/rule_evaluation.malloy` (queries and filters) and `dashboards/rule_evaluation.jsx` (layout) answer one decision: **which alert rule should county emergency managers use to send damage-assessment crews?**
+
+- **Top row:** Rule A vs. Rule B precision, recall, F1 and alert rate. Each card shows both values, the gap (B − A) and n, the number of reported events.
+- **Chart:** recall or precision by state for both rules (toggle), weakest Rule B states first. Hover a bar for the gap vs. the other rule and n.
+- **Menus:** Period (test 2022–2024 by default, train 2015–2021, or all years), State, Event type, Year.
+- **Titles state the takeaway** and are computed from the filtered data, for example "Rule B catches 4.7× more damaging storms than Rule A".
+
 ## One thing the AI got wrong
 
 When the AI added the year menu, it named the given `YEARS`:
@@ -63,4 +72,9 @@ The malloyyo compile check caught the error right after the edit, before any das
 ```bash
 malloyyo lint            # compile-check the model and every dashboard
 malloyyo dashboard dev   # preview at http://localhost:4173
+
+# rebuild the GitHub Pages site (the title isn't saved in config, so pass it every time)
+malloyyo dashboard bundle --out docs --title "Storm Damage Alerts" --no-serve
 ```
+
+Live site: https://k1mdayot-data.github.io/storm-damage-alerts/

@@ -409,6 +409,15 @@ given:
   EVENT_TYPES :: filter<string> is f''
   # label="Year" range_min=2015 range_max=2024 suggest { query=year_suggest dimension=event_year }
   YEAR_RANGE :: filter<number> is f'[2015 to 2024]'
+  // Defaults to the held-out test period (2022–2024): rule results are reported on test.
+  # label="Period" control=select suggest { query=split_suggest dimension=split }
+  SPLIT :: filter<string> is f'test'
+
+#" Options for the Period menu: 'test' (2022–2024, held out) and 'train' (2015–2021)
+query: split_suggest is storms -> {
+  group_by: split
+  order_by: split
+}
 
 #" Options for the State menu (narrowed by the chosen years)
 query: state_suggest is storms -> {

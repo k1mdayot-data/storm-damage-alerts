@@ -1,0 +1,71 @@
+##! experimental.givens
+import "../dayot_semantic_model.malloy"
+
+// Decision: which alert rule should county emergency managers use to send
+// damage-assessment crews? Rule A (event type only) vs. Rule B (report-time
+// rule tuned on 2015–2021). Defaults to the held-out test period (2022–2024).
+// Layout and titles live in rule_evaluation.jsx; every query and filter lives here.
+
+#" Which alert rule should county emergency managers use to send damage-assessment crews? Rule A vs. Rule B on reported storm events: precision, recall, F1 and alert rate, held-out test period (2022–2024) by default.
+# artifact { title="Which alert rule should send damage-assessment crews?" } dashboard { columns=12 }
+query: rule_evaluation is storms -> {
+  // All four menus apply to every number on the page.
+  where:
+    split ~ $SPLIT,
+    state ~ $STATE,
+    event_type ~ $EVENT_TYPES,
+    event_year ~ $YEAR_RANGE
+
+  # colspan=3
+  aggregate:
+    # label="Reported events (n)"
+    reported_event_count
+    # label="Damaging events"
+    damaging_event_count
+    # label="Rule A precision"
+    rule_a_precision
+    # label="Rule B precision"
+    rule_b_precision
+    # label="Rule A recall"
+    rule_a_recall
+    # label="Rule B recall"
+    rule_b_recall
+    # label="Rule A F1"
+    rule_a_f1
+    # label="Rule B F1"
+    rule_b_f1
+    # label="Rule A alert rate"
+    rule_a_alert_rate
+    # label="Rule B alert rate"
+    rule_b_alert_rate
+    # label="Rule A damaging storms caught"
+    rule_a_true_positives
+    # label="Rule B damaging storms caught"
+    rule_b_true_positives
+    # label="Rule A alerts sent"
+    rule_a_alerts is rule_a_true_positives + rule_a_false_positives
+    # label="Rule B alerts sent"
+    rule_b_alerts is rule_b_true_positives + rule_b_false_positives
+}
+
+#" Where Rule B wins or struggles: Rule A vs. Rule B recall and precision for the 20 states (or territories / marine zones) with the most damaging events, each with at least 30 damaging events so the rates are stable.
+query: rule_gap_by_state is storms -> {
+  where:
+    split ~ $SPLIT,
+    state ~ $STATE,
+    event_type ~ $EVENT_TYPES,
+    event_year ~ $YEAR_RANGE
+  group_by: state
+  aggregate:
+    reported_event_count
+    damaging_event_count
+    rule_a_alerts is rule_a_true_positives + rule_a_false_positives
+    rule_b_alerts is rule_b_true_positives + rule_b_false_positives
+    rule_a_recall
+    rule_b_recall
+    rule_a_precision
+    rule_b_precision
+  having: damaging_event_count >= 30
+  order_by: damaging_event_count desc
+  limit: 20
+}
